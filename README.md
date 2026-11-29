@@ -1,5 +1,7 @@
 # Water end-use disaggregation
 
+I have once worked on the water utility function decompositioning in one of my startup. Initially, I thought the problem is the simple time series decomposition, taking seasonality and trend while in reality, the method is non trivial information extraction, using the state transition(Hidden Markov). At 2021, there was not the single solution to be applied to this problem and this repository demonstrates the powerful machine learning models to showcase the problem using the open source data source. 
+
 Splits a household's total water-meter flow into end-use categories (shower, toilet, kitchen, washbasin, bidet, laundry), using real labelled data from the [WEUSEDTO dataset](https://github.com/AnnaDiMauro/WEUSEDTO-Data) (CC BY 4.0).
 
 `water_disaggregation.ipynb` walks through the analysis. The code is in the `waterdisagg` package:

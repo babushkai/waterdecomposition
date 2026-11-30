@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import seaborn as sns
 
@@ -44,3 +45,35 @@ def plot_heatmap(matrix: pd.DataFrame, title: str, ax=None, fmt=".2f"):
     sns.heatmap(matrix, annot=True, fmt=fmt, cmap="Blues", vmin=0, vmax=1, cbar=False, ax=ax)
     ax.set_title(title, loc="left")
     return ax
+
+
+def paired_bootstrap(results: dict[str, pd.DataFrame], truth: pd.DataFrame, baseline: str,
+                     n_resamples: int = 2000, seed: int = 0) -> pd.DataFrame:
+    """Is a method really better than `baseline`, or just lucky on this test period?
+
+    Resamples whole days with replacement (usage within a day is correlated, so days are the independent unit)
+    and recomputes every method's EA on the same resampled days. Reports EA minus the baseline's EA with a 95%
+    interval, and how often the method came out ahead.
+    """
+    day = truth.index.normalize()
+    total = truth.sum(axis=1).groupby(day).sum()
+    errors = pd.DataFrame({name: (pred - truth).abs().sum(axis=1).groupby(day).sum() for name, pred in results.items()})
+    keep = total > 0
+    total, errors = total[keep].to_numpy(), errors[keep]
+
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(total), size=(n_resamples, len(total)))
+    counts = np.apply_along_axis(np.bincount, 1, picks, minlength=len(total))       # times each day is drawn
+    ea = 1 - (counts @ errors.to_numpy()) / (2 * (counts @ total))[:, None]
+    diff = pd.DataFrame(ea - ea[:, [errors.columns.get_loc(baseline)]], columns=errors.columns)
+    return pd.DataFrame({
+        f"EA − {baseline}": diff.mean(),
+        "95% low": diff.quantile(0.025),
+        "95% high": diff.quantile(0.975),
+        "share of resamples ahead": (diff > 0).mean(),
+    }).drop(baseline)
+
+
+def ea_where(pred: pd.DataFrame, truth: pd.DataFrame, mask) -> float:
+    """Overall EA restricted to the bins in `mask`, e.g. only the bins of events where several fixtures overlap."""
+    return estimation_accuracy(pred[mask], truth[mask])["overall"]

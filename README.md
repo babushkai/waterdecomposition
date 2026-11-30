@@ -10,9 +10,11 @@ Splits a household's total water-meter flow into end-use categories (shower, toi
 | `events.py` | cut the flow into usage events, compute features, allocate volume |
 | `templates.py` | find and remove fixed-pattern fixtures (toilet refill, dishwasher) |
 | `models.py` | hour-of-day baseline, event classifier, `FactorialHMM` and `EventSequenceHMM` (built on `hmmlearn`) |
-| `evaluation.py` | Estimation Accuracy, comparison table, plotting helpers |
+| `layers.py` | split overlapping uses inside an event into additive layers, from flow steps |
+| `neural.py` | convolutional source-separation network trained with synthetic mixing (PyTorch) |
+| `evaluation.py` | Estimation Accuracy, comparison table, paired day bootstrap, plotting helpers |
 
-Results on the held-out year (2020): templates + gradient-boosted classifier reach Estimation Accuracy 0.81, with every category's share within ~3 percentage points.
+Results on the held-out year (2020): templates + gradient-boosted classifier reach Estimation Accuracy 0.81, with every category's share within ~3 percentage points. Layer splitting at flow steps and a neural source-separation network trained on synthetic mixtures handle overlapping uses better, but lose more on clean events, and a paired day bootstrap shows no method beats it. A learning curve suggests more labelled data would help most.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt

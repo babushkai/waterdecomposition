@@ -24,8 +24,22 @@ def segment(flow: pd.Series, threshold: float = 20.0, max_gap: int = 2) -> pd.Se
 def describe_events(flow: pd.Series, event_id: pd.Series, bin_seconds: int = 10) -> pd.DataFrame:
     """One row per event: timing, volume and flow-shape features."""
     df = pd.DataFrame({"ml": flow, "event": event_id}).dropna(subset=["event"])
+    return _describe(df.assign(time=df.index), bin_seconds)
+
+
+def describe_layers(layers: pd.DataFrame, bin_seconds: int = 10) -> pd.DataFrame:
+    """Same features for the layers from `layers.split_events` (several layers can share a bin)."""
+    events = _describe(layers, bin_seconds)
+    info = layers.groupby("event")[["parent", "layer"]].first()
+    events["layer"] = info.layer
+    events["n_layers"] = info.parent.map(layers.groupby("parent").event.nunique())
+    return events
+
+
+def _describe(df: pd.DataFrame, bin_seconds: int) -> pd.DataFrame:
+    """`df` has one row per (bin, event) with columns time, ml and event."""
+    df = df.copy()
     df["lpm"] = df.ml * ML_PER_BIN_TO_L_PER_MIN
-    df["time"] = df.index
     df["change"] = df.groupby("event").lpm.diff().abs()
     df["step"] = df.change > 0.5
     df["flat"] = df.change < 0.2
@@ -55,6 +69,33 @@ def describe_events(flow: pd.Series, event_id: pd.Series, bin_seconds: int = 10)
     return events
 
 
+def one_hertz_features(flow_1s: pd.Series, event_id: pd.Series, bin_seconds: int = 10) -> pd.DataFrame:
+    """Shape of each event at 1 s resolution: how fast the tap opens and closes, how steady the flow is.
+
+    `flow_1s` is the 1 Hz aggregate (mL/s, idle seconds omitted); `event_id` comes from `segment` on the 10 s bins.
+    Everything is relative to the event's median flow, so these features say nothing about volume.
+    """
+    df = pd.DataFrame({"x": flow_1s.to_numpy(), "event": event_id.reindex(flow_1s.index.floor(f"{bin_seconds}s")).to_numpy()},
+                      index=flow_1s.index).dropna()
+    by_event = df.groupby("event")
+    df["rel"] = df.x / by_event.x.transform("median")
+    df["jump"] = by_event.x.diff().abs() / by_event.x.transform("median")
+    df["k"] = by_event.cumcount()                               # seconds since the event started
+    df["k_left"] = by_event.x.transform("size") - 1 - df.k      # seconds until it ends
+    near_full = df[df.rel >= 0.8].groupby("event")
+    return pd.DataFrame({
+        "hz_cv": by_event.x.std() / by_event.x.median(),
+        "hz_roughness": by_event.jump.median(),
+        "hz_jump_share": (df.jump > 0.3).groupby(df.event).mean(),
+        "hz_peak": by_event.rel.max(),
+        "hz_p10": by_event.rel.quantile(0.1),
+        "hz_rise_s": near_full.k.min(),
+        "hz_fall_s": near_full.k_left.min(),
+        "hz_first_5s": df[df.k < 5].groupby("event").rel.mean(),
+        "hz_last_5s": df[df.k_left < 5].groupby("event").rel.mean(),
+    })
+
+
 def add_context(events: pd.DataFrame, toilet_times: pd.Series | None = None) -> pd.DataFrame:
     """Add features about neighbouring events, e.g. a bidet use often follows a toilet flush.
 
@@ -82,7 +123,8 @@ def add_context(events: pd.DataFrame, toilet_times: pd.Series | None = None) -> 
 
 
 def feature_columns(events: pd.DataFrame) -> list[str]:
-    excluded = {"start", "end", "n_bins", "label", "purity"}
+    excluded = {"start", "end", "n_bins", "label", "purity", "layer", "n_layers"}
+    excluded |= {c for c in events.columns if c.startswith("hz_")}
     return [c for c in events.select_dtypes("number").columns if c not in excluded]
 
 

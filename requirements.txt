@@ -2,6 +2,7 @@ numpy
 pandas
 scikit-learn
 hmmlearn
+torch
 matplotlib
 seaborn
 jupyter

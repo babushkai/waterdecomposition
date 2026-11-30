@@ -122,3 +122,19 @@ def load_weusedto(data_dir: str | Path = "data/weusedto", bin_seconds: int = 10)
     category_of = {name: cat for name, (_, cat) in (FLOW_FEEDS | EVENT_LOGS).items()}
     truth = fixtures.rename(columns=category_of).T.groupby(level=0).sum().T[CATEGORIES]
     return WaterData(fixtures, truth, truth.sum(axis=1).rename("aggregate"), logs, bin_seconds)
+
+
+def load_1hz_aggregate(data_dir: str | Path = "data/weusedto") -> pd.Series:
+    """The meter signal at the sensors' native 1 s resolution (mL/s). Idle seconds are left out to save memory."""
+    data_dir = download(data_dir)
+    parts = []
+    for file, _ in FLOW_FEEDS.values():
+        flow = read_flow_feed(data_dir / file)
+        hold_s = flow.index.to_series().diff().shift(-1).dt.total_seconds().clip(upper=3).fillna(1)
+        volume = flow * hold_s
+        parts.append(volume[volume > 0])
+    for file, _ in EVENT_LOGS.values():
+        log = read_event_log(data_dir / file)
+        parts += [pd.Series(e.flow, index=pd.date_range(e.start, e.end, freq="1s", inclusive="left")) for e in log.itertuples()]
+    flow_1s = pd.concat(parts)
+    return flow_1s.groupby(flow_1s.index.floor("1s")).sum().rename("flow_1s")
